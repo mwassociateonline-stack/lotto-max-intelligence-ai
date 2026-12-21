@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from math import comb
 import random
 from rating import historical_rating
+from frequency import frequency_stats
 from engine import load_history, NUM_COLS
 
 st.set_page_config(page_title='Lotto Max Intelligence AI',page_icon='🎯',layout='centered')
@@ -15,7 +16,7 @@ now=datetime.now(ZoneInfo('America/Edmonton')); upcoming=now.date()
 while upcoming.weekday() not in (1,4): upcoming+=timedelta(days=1)
 st.write('Scheduled draw: '+upcoming.strftime('%A, %B %d, %Y'))
 st.caption('Confirm draw timing with the official lottery operator.')
-menu=st.radio('Choose an option',['1. Historical data','2. Last 6 draws','3. AI suggested numbers','4. Rate my numbers'],index=1)
+menu=st.radio('Choose an option',['1. Historical data','2. Last 6 draws','3. AI suggested numbers','4. Rate my numbers','5. Hot & cold numbers'],index=1)
 @st.cache_data(ttl=3600,show_spinner=False)
 def history(refresh=False): return load_history(force=refresh)
 def balls(nums,bonus=None,suggested=False):
@@ -47,6 +48,37 @@ elif menu.startswith('3'):
     balls(nums,suggested=True)
     st.write('Research selection: uniform random, fixed for this scheduled draw.')
     st.caption('Historical analysis has not established a predictive advantage. This is not a forecast.')
+elif menu.startswith('5'):
+    st.subheader('Hot & cold numbers')
+    period=st.selectbox('Choose a period',['Current 1–52 format','Last 6 draws','Last 30 draws','Last 100 draws','All available history'])
+    try:
+        df=history().sort_values('draw_date')
+        if period.startswith('Current'): df=df[df.ball_pool==52]
+        elif period.startswith('Last'): df=df.tail(int(period.split()[1]))
+        if df.empty: raise ValueError('No draws')
+        stats=frequency_stats(df)
+        mixed=df.ball_pool.nunique()>1
+        key='ratio' if mixed else 'count'
+        st.caption(f'{len(df)} recorded draws • {df.draw_date.min().date()} to {df.draw_date.max().date()} • main numbers only, excluding bonus.')
+        if mixed: st.caption('Ranked by observed appearances relative to expected appearances, adjusting for changing number pools.')
+        def show_group(title,items,color):
+            st.markdown(f'<h3 style="color:{color}!important">{title}</h3>',unsafe_allow_html=True)
+            for r in items:
+                st.markdown(f'<div style="display:flex;align-items:center;gap:12px;background:white;border-radius:12px;padding:8px;margin:5px 0"><span class="ball" style="background:{color};color:white">{r["number"]:02d}</span><span>{r["count"]} appearances / {r["eligible"]} eligible draws</span></div>',unsafe_allow_html=True)
+        show_group('Most repeated',sorted(stats,key=lambda r:(-r[key],r['number']))[:10],'#b54708')
+        show_group('Least repeated',sorted(stats,key=lambda r:(r[key],r['number']))[:10],'#176b9c')
+        st.caption('Ties are ordered by number. Numbers never eligible in this period are excluded.')
+        st.subheader('Find a number')
+        n=st.selectbox('Choose a number',list(range(1,53)))
+        r=next((r for r in stats if r['number']==n),None)
+        if r is None: st.info('This number was not eligible during this period.')
+        else:
+            st.write(f'Appearances: **{r["count"]}** of {r["eligible"]} eligible draws ({r["rate"]:.1%})')
+            st.write('Last appearance in period: '+(str(r['last'].date()) if r['last'] is not None else 'None'))
+            st.write(f'Eligible draws since last appearance: {r["gap"]}' if r['count'] else f'No appearance in {r["eligible"]} eligible draws.')
+        st.caption('Past frequency does not increase or decrease the chance of a number appearing in the next fair draw.')
+    except Exception:
+        st.warning('Historical archive unavailable for this period.')
 else:
     st.subheader('Choose your seven numbers')
     if 'picked_numbers' not in st.session_state:
