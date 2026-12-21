@@ -1,94 +1,81 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
-from pathlib import Path
-from datetime import date
-from engine import load_history, validate_history, analyse, generate_lines, backtest
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+from math import comb
+import random
+from urllib.parse import quote
+from engine import load_history, analyse, backtest, NUM_COLS
 
-st.set_page_config(page_title="Lotto Max Intelligence AI", page_icon="🎯", layout="wide")
-st.title("🎯 LOTTO MAX INTELLIGENCE AI")
-st.caption("Historical analysis • Statistical testing • Number generation — not a winning-number prediction system")
+st.set_page_config(page_title='Lotto Max Intelligence AI', page_icon='🎯', layout='centered')
+st.markdown('''<style>
+.stApp {background:#0b162b;color:#f4f6fc} [data-testid="stHeader"] {background:#0b162b} h1,h2,h3 {color:#f4d184!important} p,label {color:#e5edf9!important} .hero {background:linear-gradient(135deg,#16345d,#0c213e);padding:24px;border-radius:20px;border:1px solid #c6a45d;margin-bottom:20px} .hero h1 {font-size:30px;margin:0} .balls {display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 20px} .ball {display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:#087b60;color:white;font-weight:700;border:1px solid #a0dfcb} .official .ball {background:#f2cf79;color:#17233a;border-color:#fff1bc} .bonus {background:#7253ac!important;color:white!important} div.stButton>button {background:#087b60;color:white;border:0;border-radius:12px;min-height:48px;width:100%} a {color:#a9d6ff!important} [data-testid="stMetricValue"] {color:#f4d184}
+</style>''', unsafe_allow_html=True)
+st.markdown('<div class="hero"><h1>LOTTO MAX<br>INTELLIGENCE AI</h1><p>Results • Research • Number checker</p></div>',unsafe_allow_html=True)
+now=datetime.now(ZoneInfo('America/Edmonton'))
+next_day=now.date()+timedelta(days=1)
+while next_day.weekday() not in (1,4): next_day+=timedelta(days=1)
+if now.weekday() in (1,4): next_day=now.date()
+st.subheader('Upcoming draw')
+st.write(next_day.strftime('%A, %B %d, %Y')+' — scheduled draw day (confirm with operator).')
+st.link_button('Official jackpot and draw information','https://www.wclc.com/')
+st.caption('Live jackpot and additional prize counts are not connected yet.')
 
-DATA = Path("data/lotto_max_draws.csv")
-DATA.parent.mkdir(exist_ok=True)
-st.sidebar.header("Data")
-st.sidebar.write("Historical results are imported from the Lottizen public dataset, which identifies Canadian lottery operators as original sources.")
-if st.sidebar.button("Update historical results"):
-    try:
-        df = load_history(force=True)
-        st.sidebar.success(f"Loaded {len(df):,} draws through {df.draw_date.max().date()}.")
-    except Exception as e:
-        st.sidebar.error(f"Update failed: {e}")
+def balls(nums, official=False, bonus=None):
+    body=''.join(f'<span class="ball">{int(n):02d}</span>' for n in nums)
+    if bonus is not None: body+=f'<span class="ball bonus">{int(bonus):02d}</span>'
+    st.markdown(f'<div class="balls {"official" if official else ""}">{body}</div>',unsafe_allow_html=True)
+
+st.subheader('Latest recorded winning numbers')
+@st.cache_data(ttl=3600,show_spinner=False)
+def history(refresh=False): return load_history(force=refresh)
+df=None
 try:
-    df = load_history()
-except Exception as e:
-    st.error(f"Could not load the historical dataset: {e}")
-    st.info("Upload a CSV with draw_date, n1…n7, bonus and ball_pool columns.")
-    uploaded = st.file_uploader("Upload historical Lotto Max CSV", type="csv")
-    if uploaded:
-        df = pd.read_csv(uploaded)
-        errors = validate_history(df)
-        if errors: st.error("\\n".join(errors)); st.stop()
-        DATA.parent.mkdir(exist_ok=True)
-        df.to_csv(DATA, index=False)
-    else:
-        st.stop()
-
-errors = validate_history(df)
-if errors:
-    st.error("Data validation failed: " + "; ".join(errors)); st.stop()
-
-latest = df.iloc[-1]
-c1,c2,c3,c4 = st.columns(4)
-c1.metric("Historical draws", f"{len(df):,}")
-c2.metric("Latest recorded draw", str(latest.draw_date.date()))
-c3.metric("Current format draws (7/52)", f"{(df.ball_pool == 52).sum():,}")
-c4.metric("Data validation", "Passed")
-
-st.subheader("Historical data")
-st.dataframe(df.tail(10).sort_values("draw_date", ascending=False), use_container_width=True, hide_index=True)
-
-st.subheader("Number frequency")
-scope = st.radio("Analyse which history?", ["Current 7/52 format only", "All historical formats"], horizontal=True)
-hist = df[df.ball_pool == 52] if scope.startswith("Current") else df
-freq, pairs, triples, gaps = analyse(hist)
-left,right=st.columns([2,1])
-with left:
-    st.bar_chart(freq.rename("Draw appearances"))
-with right:
-    st.markdown("**Most frequent numbers**")
-    st.write(", ".join(map(str, freq.sort_values(ascending=False).head(10).index.tolist())))
-    st.markdown("**Least frequent numbers**")
-    st.write(", ".join(map(str, freq.sort_values().head(10).index.tolist())))
-    st.caption("Frequency describes past draws only; it does not change future draw probabilities.")
-
-st.subheader("Recurring pairs and triples")
-pcol,tcol=st.columns(2)
-with pcol:
-    st.markdown("**Most common pairs**")
-    st.dataframe(pd.DataFrame([{"Pair":f"{a}-{b}","Occurrences":n} for (a,b),n in pairs[:10]]), hide_index=True, use_container_width=True)
-with tcol:
-    st.markdown("**Most common triples**")
-    st.dataframe(pd.DataFrame([{"Triple":f"{a}-{b}-{c}","Occurrences":n} for (a,b,c),n in triples[:10]]), hide_index=True, use_container_width=True)
-
-st.subheader("Candidate selections")
-st.warning("Every valid 7-number combination has exactly the same jackpot probability. These are balanced statistical/variety selections, not predictions.")
-n_lines = st.selectbox("Number of candidate lines", [4, 8, 12], index=0)
-seed = st.number_input("Reproducible generation seed", min_value=0, max_value=99999999, value=22122026)
-if st.button("Generate candidate lines", type="primary"):
-    lines = generate_lines(freq, n_lines, int(seed))
-    st.session_state["lines"] = lines
-if "lines" in st.session_state:
-    for i,line in enumerate(st.session_state["lines"],1):
-        st.markdown(f"**Line {i}:** " + " – ".join(f"{x:02d}" for x in line))
-
-st.subheader("Backtesting")
-st.write("Compare a frequency-weighted selection method with random selections on historical draws. Backtesting cannot establish predictive power; use it to detect overfitting.")
-if st.button("Run historical backtest"):
-    result = backtest(hist, freq, trials=300, seed=42)
-    st.dataframe(result, use_container_width=True, hide_index=True)
-    st.caption("The backtest is an exploratory comparison. A small historical difference is not evidence that the method can beat a fair random draw.")
-
-st.subheader("Download data")
-st.download_button("Download validated historical CSV", df.to_csv(index=False).encode(), "lotto_max_history.csv", "text/csv")
-st.caption("Dataset: Lottizen Canada Lottery Draw History (CC BY 4.0), compiled from official provincial lottery publications. Always verify results with WCLC/your provincial lottery operator before relying on them.")
+    df=history()
+    if df.empty: raise ValueError('Empty history')
+    latest=df.iloc[-1]
+    st.write(str(latest.draw_date.date()))
+    balls([latest[c] for c in NUM_COLS],True,latest.bonus)
+    st.caption('Gold: main numbers. Purple: bonus. Source: existing historical importer; not independently verified against official results.')
+except Exception:
+    st.warning('Historical results unavailable. Please consult the official source.')
+if st.button('Refresh historical results'):
+    try:
+        history.clear(); history(True); st.success('Historical download completed.'); st.rerun()
+    except Exception: st.error('Refresh failed. Consult the official results.')
+st.subheader('MAXMILLIONS & MAXPLUS')
+st.info('Automatic additional-prize results are not connected. View the official published combinations below.')
+st.link_button('Official lottery results','https://www.wclc.com/')
+st.subheader('Number generator')
+st.caption('Four distinct random selections. Historical patterns do not make a combination more likely to win.')
+if 'lines' not in st.session_state or st.button('Generate numbers',type='primary'):
+    rng=random.SystemRandom(); lines=set()
+    while len(lines)<4: lines.add(tuple(sorted(rng.sample(range(1,53),7))))
+    st.session_state.lines=sorted(lines)
+for i,line in enumerate(st.session_state.lines,1):
+    st.write(f'Selection {i}'); balls(line)
+st.caption(f'Jackpot odds per selection: 1 in {comb(52,7):,}.')
+share='Lotto Max selections (random, not predictions):\n'+'\n'.join(' '.join(map(str,l)) for l in st.session_state.lines)
+st.download_button('Save selections',share,'selections.txt')
+st.link_button('Share selections on WhatsApp','https://wa.me/?text='+quote(share))
+st.subheader('Check my numbers')
+if df is not None and not df.empty:
+    picked=st.multiselect('Choose seven numbers',list(range(1,53)),max_selections=7)
+    if len(picked)==7:
+        matches=set(picked)&{int(latest[c]) for c in NUM_COLS}
+        st.write(f'Main number matches: {len(matches)} / 7')
+        st.write('Bonus match: '+('Yes' if int(latest.bonus) in picked else 'No'))
+        st.caption('Comparison with latest recorded main draw only; not a prize validation.')
+with st.expander('Advanced statistical research'):
+    if df is not None and not df.empty:
+        hist=df[df.ball_pool==52]
+        st.write(f'{len(df):,} total recorded draws; {len(hist):,} current-format draws.')
+        if not hist.empty:
+            freq,pairs,triples,gaps=analyse(hist)
+            st.bar_chart(freq)
+            st.caption('Historical appearances, not future probabilities.')
+            if st.button('Compare historical methods'):
+                st.dataframe(backtest(hist,freq),hide_index=True)
+                st.caption('Exploratory walk-forward test; not evidence of predictive advantage.')
+    else: st.write('Historical data unavailable.')
+st.caption('Independent research tool, not affiliated with lottery operators. No ticket purchases. For adults of legal lottery age. Set a budget and never chase losses.')
