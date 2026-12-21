@@ -74,7 +74,7 @@ with tcol:
 st.subheader("Candidate selections")
 st.warning("Every valid 7-number combination has exactly the same jackpot probability. These are balanced statistical/variety selections, not predictions.")
 n_lines = st.selectbox("Number of candidate lines", [4, 8, 12], index=0)
-seed = st.number_input("Reproducible generation seed", min_value=0, max_value=999999, value=22122026)
+seed = st.number_input("Reproducible generation seed", min_value=0, max_value=99999999, value=22122026)
 if st.button("Generate candidate lines", type="primary"):
     lines = generate_lines(freq, n_lines, int(seed))
     st.session_state["lines"] = lines
