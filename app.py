@@ -3,11 +3,12 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from math import comb
 import random
+from rating import historical_rating
 from engine import load_history, NUM_COLS
 
 st.set_page_config(page_title='Lotto Max Intelligence AI',page_icon='🎯',layout='centered')
 st.markdown('''<style>
-.stApp {background:#f5f7fb;color:#142641} [data-testid="stHeader"] {background:#f5f7fb} h1,h2,h3,p,label {color:#142641!important} .hero {background:#142641;padding:22px;border-radius:18px;margin-bottom:18px;border-bottom:5px solid #d6ad55} .hero h1,.hero p {color:white!important;margin:0} .hero h1 {font-size:27px} .balls {display:flex;gap:5px;flex-wrap:wrap;margin:8px 0 18px} .ball {display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#e7bd65;color:#142641;font-weight:700} .bonus {background:#6947a5;color:white} .suggested .ball {background:#08765d;color:white} div.stButton>button {background:#142641!important;color:white!important;border-radius:10px;min-height:48px;width:100%} div.stButton>button p {color:white!important} [data-testid="stWidgetLabel"] p {color:#142641!important}
+.stApp {background:#f5f0fc;color:#302050} [data-testid="stHeader"] {background:#f5f0fc} h1,h2,h3,p,label {color:#302050!important} .hero {background:linear-gradient(120deg,#442080,#7036b4);padding:22px;border-radius:18px;margin-bottom:18px;border-bottom:5px solid #e6b84e} .hero h1,.hero p {color:white!important;margin:0} .hero h1 {font-size:27px} .balls {display:flex;gap:5px;flex-wrap:wrap;margin:8px 0 18px} .ball {display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#f4ce72;color:#302050;font-weight:700} .bonus {background:#7036b4;color:white} .suggested .ball {background:#087f78;color:white} div.stButton>button {background:#302050!important;color:white!important;border-radius:10px;min-height:48px;width:100%} div.stButton>button p {color:white!important} [data-testid="stWidgetLabel"] p {color:#302050!important}
 </style>''',unsafe_allow_html=True)
 st.markdown('<div class="hero"><h1>Lotto Max Intelligence AI</h1><p>Results, suggestions and your odds</p></div>',unsafe_allow_html=True)
 now=datetime.now(ZoneInfo('America/Edmonton')); upcoming=now.date()
@@ -48,14 +49,49 @@ elif menu.startswith('3'):
     st.caption('Historical analysis has not established a predictive advantage. This is not a forecast.')
 else:
     st.subheader('Choose your seven numbers')
-    picked=st.multiselect('Select 7 different numbers',list(range(1,53)),max_selections=7)
-    st.write(f'{len(picked)} of 7 selected')
+    if 'picked_numbers' not in st.session_state:
+        st.session_state.picked_numbers = []
+    def toggle_number(n):
+        selected = st.session_state.picked_numbers
+        if n in selected:
+            selected.remove(n)
+        elif len(selected) < 7:
+            selected.append(n)
+    def clear_numbers():
+        st.session_state.picked_numbers = []
+    picked = st.session_state.picked_numbers
+    st.write(f'**{len(picked)} of 7 selected**')
+    st.caption('Tap a number to select or remove it. Purple numbers are selected.')
+    st.markdown("""<style>
+    [data-testid="stHorizontalBlock"] {flex-wrap:nowrap!important;gap:5px!important}
+    [data-testid="stHorizontalBlock"] > div {min-width:0!important;flex:1 1 0!important;width:0!important}
+    [data-testid="stHorizontalBlock"] button {padding:4px!important;min-height:42px!important;background:#e8e3ef!important;color:#302050!important} [data-testid="stHorizontalBlock"] button p {color:#302050!important} [data-testid="stHorizontalBlock"] button[kind="primary"] p {color:white!important}
+    [data-testid="stHorizontalBlock"] button[kind="primary"] {background:#7036b4!important}
+    </style>""", unsafe_allow_html=True)
+    for start in range(1,53,6):
+        cols = st.columns(6)
+        for col,n in zip(cols,range(start,min(start+6,53))):
+            col.button(f'{n:02d}', key=f'pick_{n}', type='primary' if n in picked else 'secondary', disabled=len(picked)==7 and n not in picked, on_click=toggle_number, args=(n,))
+    st.button('Clear selection', on_click=clear_numbers)
+
     if len(picked)==7:
         balls(sorted(picked),suggested=True)
         total=comb(52,7)
         st.metric('Jackpot probability',f'1 in {total:,}')
         st.write(f'{100/total:.9f}% per selection')
-        st.info('Rating: standard odds — identical to every other valid selection.')
+        try:
+            df=history().sort_values('draw_date')
+            df=df[(df.ball_pool==52) & (df.draw_date.dt.date<upcoming)]
+            draws=df[NUM_COLS].astype(int).values.tolist()
+            score=historical_rating(picked,draws)
+            if score is None:
+                st.info('Not enough current-format history to calculate a rating.')
+            else:
+                color,label=next((c,l) for threshold,c,l in [(80,'#08765d','Very high'),(60,'#2457ad','High'),(40,'#806000','Moderate'),(20,'#a64b12','Low'),(0,'#a32b49','Very low')] if score>=threshold)
+                st.markdown(f'<div style="background:white;border:2px solid {color};border-radius:16px;padding:18px"><strong style="color:{color};font-size:26px">{score}/100</strong><br>Historical similarity: {label}</div>',unsafe_allow_html=True)
+                st.caption(f'Based on {len(draws)} current-format draws through {df.draw_date.max().date()}. Experimental descriptive score, not a winning probability or validated prediction.')
+        except Exception:
+            st.warning('Historical rating unavailable. Actual jackpot odds are unchanged.')
         st.caption('Main draw jackpot only, not overall prize odds.')
     else: st.caption('Select seven numbers to see your odds.')
 st.caption('Independent tool. No ticket purchases. Historical results do not predict future draws.')
