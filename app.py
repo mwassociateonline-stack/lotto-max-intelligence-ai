@@ -5,7 +5,8 @@ from math import comb
 import random
 from rating import historical_rating
 from frequency import frequency_stats
-from engine import load_history, NUM_COLS
+from engine import NUM_COLS
+from live import refresh
 
 st.set_page_config(page_title='Lotto Max Intelligence AI',page_icon='🎯',layout='centered')
 st.markdown('''<style>
@@ -13,20 +14,34 @@ st.markdown('''<style>
 </style>''',unsafe_allow_html=True)
 st.markdown('<div class="hero"><h1>Lotto Max Intelligence AI</h1><p>Results, suggestions and your odds</p></div>',unsafe_allow_html=True)
 now=datetime.now(ZoneInfo('America/Edmonton')); upcoming=now.date()
+if upcoming.weekday() in (1,4) and now.hour>=20: upcoming+=timedelta(days=1)
 while upcoming.weekday() not in (1,4): upcoming+=timedelta(days=1)
 st.write('Scheduled draw: '+upcoming.strftime('%A, %B %d, %Y'))
 st.caption('Confirm draw timing with the official lottery operator.')
 menu=st.radio('Choose an option',['1. Historical data','2. Last 6 draws','3. AI suggested numbers','4. Rate my numbers','5. Hot & cold numbers'],index=1)
-@st.cache_data(ttl=3600,show_spinner=False)
-def history(refresh=False): return load_history(force=refresh)
+@st.cache_data(ttl=300,show_spinner=False)
+def fetch(): return refresh()
+if st.button('Refresh data now'):
+    fetch.clear()
+archive, checked, online = fetch()
+st.caption('Archive checked: '+checked.strftime('%Y-%m-%d %H:%M UTC'))
+if archive is not None:
+    st.caption('Latest archived draw: '+str(archive.draw_date.max().date()))
+    expected=now.date()-timedelta(days=1) if now.hour<23 else now.date()
+    while expected.weekday() not in (1,4): expected-=timedelta(days=1)
+    if archive.draw_date.max().date()<expected: st.warning('Archive may be behind the draw schedule. Check official results.')
+if not online: st.warning('Source unavailable; showing saved data if available.')
+st.caption('Third-party archive • refreshed on use every five minutes • not an official live feed.')
+st.link_button('Official results and additional prizes','https://www.wclc.com/')
+def history():
+    if archive is None: raise ValueError('Archive unavailable')
+    return archive.copy()
 def balls(nums,bonus=None,suggested=False):
     body=''.join(f'<span class="ball">{int(n):02d}</span>' for n in nums)
     if bonus is not None: body+=f'<span class="ball bonus">{int(bonus):02d}</span>'
     st.markdown(f'<div class="balls {"suggested" if suggested else ""}">{body}</div>',unsafe_allow_html=True)
 if menu.startswith(('1','2')):
     try:
-        if st.button('Refresh results'):
-            history.clear(); history(True)
         df=history()
         if df.empty: raise ValueError('Empty history')
         st.caption(f'Historical archive • latest recorded: {df.draw_date.max().date()} • not independently verified')
