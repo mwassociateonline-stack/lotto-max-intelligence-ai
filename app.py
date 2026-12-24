@@ -2,7 +2,7 @@ import streamlit as st
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from math import comb
-import random
+from suggestions import book, compare, generate
 from live import OFFICIAL
 from rating import historical_rating
 from frequency import frequency_stats
@@ -117,12 +117,36 @@ if menu.startswith(('1','2')):
     st.link_button('Official results / MAXMILLIONS / MAXPLUS',OFFICIAL)
     st.caption('Additional prize combinations are not yet imported.')
 elif menu.startswith('3'):
-    st.subheader('Suggested seven numbers')
-    # Stable uniform selection for the scheduled date; no predictive weighting.
-    nums=sorted(random.Random('lotto-max-research:'+str(upcoming)).sample(range(1,53),7))
-    balls(nums,suggested=True)
-    st.write('Research selection: uniform random, fixed for this scheduled draw.')
-    st.caption('Historical analysis has not established a predictive advantage. This is not a forecast.')
+    entries = book()
+    st.subheader('Four selections · '+upcoming.strftime('%B %d, %Y'))
+    entry = entries.get(str(upcoming))
+    if entry:
+        lines = entry['lines']
+        st.caption('Saved before the draw • History through '+entry['through'])
+    else:
+        try:
+            lines = generate(history(), upcoming)
+            st.caption('Preview based on the latest history • awaiting scheduled save')
+        except ValueError:
+            lines = []
+            st.info('Waiting for the preceding result before generating the next four lines.')
+    for index, line in enumerate(lines, 1):
+        st.write(f'**Line {index}**')
+        balls(line, suggested=True)
+    st.caption('28 different numbers across four lines, mixed by frequency in 7/52 draws. Each valid combination has the same jackpot odds.')
+    if archive is not None:
+        latest = archive.iloc[-1]
+        previous = entries.get(str(latest.draw_date.date()))
+        st.subheader('Last draw comparison · '+latest.draw_date.strftime('%B %d, %Y'))
+        if previous:
+            st.caption(previous.get('source', 'Saved before the draw'))
+            for index, line in enumerate(previous['lines'], 1):
+                hits, bonus = compare(line, latest)
+                matched = ', '.join(f'{n:02d}' for n in hits) or 'none'
+                st.write(f"**Line {index} · {len(hits)}/7** • Matches {matched} • Bonus {'yes' if bonus else 'no'}")
+                balls(line, suggested=True)
+        else:
+            st.info('No saved selections for this draw.')
 elif menu.startswith('5'):
     st.subheader('Hot & cold numbers')
     period=st.selectbox('Choose a period',['Current 1–52 format','Last 6 draws','Last 30 draws','Last 100 draws','All available history'])

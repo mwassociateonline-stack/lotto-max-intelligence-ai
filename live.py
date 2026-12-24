@@ -103,4 +103,6 @@ if __name__ == '__main__':
     history, _, current = refresh(SNAPSHOT)
     if not current:
         raise SystemExit('Unable to confirm latest draw with Atlantic Lottery')
+    from suggestions import record
+    record(history, datetime.now(ZONE))
     print('Latest official draw', history.draw_date.max().date())

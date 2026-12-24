@@ -43,3 +43,17 @@ class Results(unittest.TestCase):
         history = live.parse(live.SNAPSHOT.read_bytes())
         scores = backtest(history, None, trials=11)
         self.assertEqual(scores['Lines tested'].tolist(), [11, 11])
+
+    def test_selections(self):
+        from suggestions import generate, compare, book
+        from datetime import date
+        df = live.parse(live.SNAPSHOT.read_bytes())
+        target = date(2026,12,25)
+        lines = generate(df, target)
+        self.assertEqual([len(line) for line in lines], [7]*4)
+        numbers = {n for line in lines for n in line}
+        self.assertEqual(len(numbers), 28)
+        self.assertTrue(numbers <= set(range(1,53)))
+        self.assertEqual(lines, generate(df[df.draw_date.dt.date < target], target))
+        row = df[df.draw_date == '2026-12-22'].iloc[0]
+        self.assertEqual(compare(book()['2026-12-22']['lines'][0],row), ([8,9],False))
