@@ -3,6 +3,7 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from math import comb
 import random
+from live import OFFICIAL
 from rating import historical_rating
 from frequency import frequency_stats
 from engine import NUM_COLS
@@ -39,7 +40,7 @@ with st.sidebar.expander('Administrator', expanded=False):
                 if refresh_result[2]:
                     st.success('Archive checked successfully.')
                 else:
-                    st.warning('Source unavailable; saved data retained if available.')
+                    st.warning('Official result could not be confirmed.')
             except RefreshCooldown as exc:
                 st.info(f'An archive check was recently attempted. Try again in {exc.seconds} seconds.')
             except PermissionError:
@@ -69,15 +70,6 @@ with st.sidebar.expander('Administrator', expanded=False):
 
 # This shared service limits public checks to once per five minutes on use.
 archive, checked, online = refresh_result if refresh_result is not None else archive_service.get()
-st.caption('Archive checked: '+checked.strftime('%Y-%m-%d %H:%M UTC'))
-if archive is not None:
-    st.caption('Latest archived draw: '+str(archive.draw_date.max().date()))
-    expected=now.date()-timedelta(days=1) if now.hour<23 else now.date()
-    while expected.weekday() not in (1,4): expected-=timedelta(days=1)
-    if archive.draw_date.max().date()<expected: st.warning('Archive may be behind the draw schedule. Check official results.')
-if not online: st.warning('Source unavailable; showing saved data if available.')
-st.caption('Third-party archive • refreshed on use every five minutes • not an official live feed.')
-st.link_button('Official results and additional prizes','https://www.wclc.com/')
 def history():
     if archive is None: raise ValueError('Archive unavailable')
     return archive.copy()
@@ -85,11 +77,34 @@ def balls(nums,bonus=None,suggested=False):
     body=''.join(f'<span class="ball">{int(n):02d}</span>' for n in nums)
     if bonus is not None: body+=f'<span class="ball bonus">{int(bonus):02d}</span>'
     st.markdown(f'<div class="balls {"suggested" if suggested else ""}">{body}</div>',unsafe_allow_html=True)
+@st.fragment(run_every=60)
+def latest_result():
+    latest, timestamp, confirmed = archive_service.get()
+    if timestamp != checked:
+        st.rerun()
+    if latest is None:
+        st.warning('No validated draw available.')
+    else:
+        row = latest.iloc[-1]
+        st.subheader('Latest winning numbers · '+row.draw_date.strftime('%B %d, %Y'))
+        balls([row[c] for c in NUM_COLS], row.bonus)
+        st.caption('Purple ball = bonus • '+('Confirmed by Atlantic Lottery' if confirmed else 'Saved or third-party result • official confirmation unavailable'))
+        local = datetime.now(ZoneInfo('America/Toronto'))
+        expected = local.date() - timedelta(days=int(local.hour < 23))
+        while expected.weekday() not in (1, 4):
+            expected -= timedelta(days=1)
+        if row.draw_date.date() < expected:
+            st.warning('Awaiting a newer result. Automatic checks continue.')
+    st.caption('Checked '+timestamp.strftime('%Y-%m-%d %H:%M UTC')+' • checks every five minutes while open')
+    st.link_button('Check Atlantic Lottery results', OFFICIAL)
+
+latest_result()
+
 if menu.startswith(('1','2')):
     try:
         df=history()
         if df.empty: raise ValueError('Empty history')
-        st.caption(f'Historical archive • latest recorded: {df.draw_date.max().date()} • not independently verified')
+        st.caption(f'Historical archive through {df.draw_date.max().date()}')
         if menu.startswith('1'):
             years=sorted(df.draw_date.dt.year.unique(),reverse=True)
             year=st.selectbox('Choose year',years)
@@ -99,7 +114,7 @@ if menu.startswith(('1','2')):
         for _,r in rows.iterrows():
             st.write(r.draw_date.strftime('%B %d, %Y')); balls([r[c] for c in NUM_COLS],r.bonus)
     except Exception: st.warning('Historical archive unavailable. Please check official results.')
-    st.link_button('Official results / MAXMILLIONS / MAXPLUS','https://www.wclc.com/')
+    st.link_button('Official results / MAXMILLIONS / MAXPLUS',OFFICIAL)
     st.caption('Additional prize combinations are not yet imported.')
 elif menu.startswith('3'):
     st.subheader('Suggested seven numbers')

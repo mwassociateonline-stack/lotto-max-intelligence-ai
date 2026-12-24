@@ -77,17 +77,21 @@ def generate_lines(freq, count=4, seed=22122026):
 def backtest(df, freq, trials=300, seed=42):
     if len(df)<10: return pd.DataFrame([{"Note":"Not enough history to backtest."}])
     rng=np.random.default_rng(seed)
-    pool=int(df.ball_pool.max())
-    rows=[]
-    # Walk-forward: use prior history only, then compare average matches.
-    sample=df.tail(min(100,len(df)-1)).reset_index(drop=True)
-    weighted_scores=[]; random_scores=[]
-    for i in range(1,len(sample)):
-        prior=sample.iloc[:i]
-        f=Counter(prior[NUM_COLS].to_numpy().ravel().tolist())
-        w=np.array([f[n]+1 for n in range(1,pool+1)],float); w/=w.sum()
-        actual=set(sample.loc[i,NUM_COLS].astype(int))
-        for _ in range(3):
+    ordered = df.sort_values('draw_date').reset_index(drop=True)
+    weighted_scores, random_scores = [], []
+    window = min(100, len(ordered)-1, trials)
+    if window < 1:
+        raise ValueError("At least one trial required")
+    repeats, extra = divmod(trials, window)
+    for offset, i in enumerate(range(len(ordered)-window, len(ordered))):
+        pool = int(ordered.at[i, 'ball_pool'])
+        prior = ordered.iloc[:i]
+        counts = Counter(prior[NUM_COLS].to_numpy().ravel().tolist())
+        exposure = np.array([(prior.ball_pool >= n).sum() for n in range(1,pool+1)])
+        w = np.array([counts[n]+1 for n in range(1,pool+1)]) / (exposure+pool/7)
+        w /= w.sum()
+        actual = set(ordered.loc[i,NUM_COLS].astype(int))
+        for _ in range(repeats + int(offset < extra)):
             pick=set(rng.choice(np.arange(1,pool+1),7,replace=False,p=w))
             rand=set(rng.choice(np.arange(1,pool+1),7,replace=False))
             weighted_scores.append(len(pick&actual)); random_scores.append(len(rand&actual))

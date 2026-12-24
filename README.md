@@ -31,7 +31,9 @@ Historical frequencies do not predict future independent random draws. Every val
 The five existing dashboard views remain public. Friends do not need an account.
 The private administrator panel in the sidebar manages manual archive refreshes.
 Normal automatic archive checks continue on use, at most once per five minutes
-per running server process. There is no background scheduler.
+per running server process. Open dashboards check for changes every minute and reload all views when the shared check completes.
+
+GitHub Actions checks [Atlantic Lottery](https://www.alc.ca/content/alc/en/winning-numbers.html) every 15 minutes during 02:00–06:59 UTC Wednesday and Saturday, plus twice daily for delayed results. Scheduled runs can be delayed. Enable Actions and allow the workflow to push history.csv to main. Render needs auto-deploy from main to pick up snapshots while idle. The app also checks both feeds directly on startup. The CSV includes normalized data from [Lottizen](https://huggingface.co/datasets/lottizen/canada-lottery-draw-history) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) with Atlantic Lottery main draws added. No additional prize lines are imported.
 
 ### Enable administrator access on Render
 
@@ -65,4 +67,4 @@ User accounts and persistent saved selections are not implemented in this releas
 
 ### Local security tests
 Run python -m unittest discover -s tests -v in the repository root. Tests use
-fake passwords, clocks and archive responses; they do not contact external sites.
+local fixtures and simulated outages; they do not contact external sites.
