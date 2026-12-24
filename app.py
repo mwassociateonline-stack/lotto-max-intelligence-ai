@@ -6,7 +6,7 @@ import random
 from rating import historical_rating
 from frequency import frequency_stats
 from engine import NUM_COLS
-from live import refresh
+from access_control import admin_guard, archive_service, RefreshCooldown
 
 st.set_page_config(page_title='Lotto Max Intelligence AI',page_icon='🎯',layout='centered')
 st.markdown('''<style>
@@ -19,11 +19,56 @@ while upcoming.weekday() not in (1,4): upcoming+=timedelta(days=1)
 st.write('Scheduled draw: '+upcoming.strftime('%A, %B %d, %Y'))
 st.caption('Confirm draw timing with the official lottery operator.')
 menu=st.radio('Choose an option',['1. Historical data','2. Last 6 draws','3. AI suggested numbers','4. Rate my numbers','5. Hot & cold numbers'],index=1)
-@st.cache_data(ttl=300,show_spinner=False)
-def fetch(): return refresh()
-if st.button('Refresh data now'):
-    fetch.clear()
-archive, checked, online = fetch()
+# Public analytics do not require login. Administrative actions are server-authorized.
+ADMIN_STATE_KEY = '_lotto_admin_session'
+admin_session = st.session_state.get(ADMIN_STATE_KEY)
+refresh_result = None
+
+with st.sidebar.expander('Administrator', expanded=False):
+    if admin_guard.valid(admin_session):
+        st.success('Administrator signed in')
+        st.caption('Session expires 30 minutes after sign-in.')
+        if st.button('Sign out', key='admin_sign_out'):
+            admin_guard.logout(admin_session)
+            st.session_state.pop(ADMIN_STATE_KEY, None)
+            st.rerun()
+        if st.button('Refresh archive now', key='admin_refresh'):
+            try:
+                with st.spinner('Checking the archive…'):
+                    refresh_result = archive_service.force(admin_session)
+                if refresh_result[2]:
+                    st.success('Archive checked successfully.')
+                else:
+                    st.warning('Source unavailable; saved data retained if available.')
+            except RefreshCooldown as exc:
+                st.info(f'An archive check was recently attempted. Try again in {exc.seconds} seconds.')
+            except PermissionError:
+                st.session_state.pop(ADMIN_STATE_KEY, None)
+                st.warning('Administrator session ended. Please sign in again.')
+    else:
+        if admin_session is not None:
+            st.session_state.pop(ADMIN_STATE_KEY, None)
+            st.info('Administrator session ended. Sign in again.')
+        if not admin_guard.enabled():
+            st.caption('Administrator access is disabled.')
+        else:
+            with st.form('admin_login', clear_on_submit=True):
+                password = st.text_input('Administrator password', type='password', max_chars=256)
+                submitted = st.form_submit_button('Sign in')
+            if submitted:
+                status, new_session = admin_guard.login(password)
+                if status == 'ok':
+                    st.session_state[ADMIN_STATE_KEY] = new_session
+                    st.rerun()
+                elif status == 'limited':
+                    st.warning('Too many attempts. Wait up to 60 seconds before trying again.')
+                elif status == 'disabled':
+                    st.warning('Administrator access is disabled.')
+                else:
+                    st.error('Incorrect password.')
+
+# This shared service limits public checks to once per five minutes on use.
+archive, checked, online = refresh_result if refresh_result is not None else archive_service.get()
 st.caption('Archive checked: '+checked.strftime('%Y-%m-%d %H:%M UTC'))
 if archive is not None:
     st.caption('Latest archived draw: '+str(archive.draw_date.max().date()))
